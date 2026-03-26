@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NeuroMed - AI Medical Analysis</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/DRACOLoader.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              cyber: {
+                dark: "#050810",
+                neon: "#00f5ff",
+                neonPink: "#ff00ff",
+              },
+            },
+          },
+        },
+      };
+    </script>
+
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@300;500;700&display=swap");
+
+      body {
+        font-family: "Rajdhani", sans-serif;
+        background-color: #050810;
+        color: #e2e8f0;
+        overflow-x: hidden;
+      }
+
+      .font-orbitron { font-family: "Orbitron", sans-serif; }
+
+      /* Jaw-dropping Call Overlay */
+.active-call-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: rgba(5, 8, 16, 0.95);
+    backdrop-filter: blur(20px);
+    display: grid;
+    grid-template-columns: 300px 1fr; /* Sidebar for Analysis | Main Video */
+    gap: 20px;
+    padding: 20px;
+}
+
+/* Doctor View (Large) */
+#remoteVideo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 30px;
+    border: 1px solid rgba(0, 245, 255, 0.2);
+}
+
+/* Patient View (Small Picture-in-Picture) */
+#localVideo.pip-mode {
+    position: absolute;
+    bottom: 40px;
+    right: 40px;
+    width: 240px;
+    height: 180px;
+    border-radius: 20px;
+    border: 2px solid #00f5ff;
+    box-shadow: 0 0 20px rgba(0, 245, 255, 0.3);
+    z-index: 210;
+}
+
+      /* Liquid Glass Effect */
+      .glass-v2 {
+        background: rgba(15, 23, 42, 0.4);
+        backdrop-filter: blur(20px) saturate(180%);
+        -webkit-backdrop-filter: blur(20px) saturate(180%);
+        border: 1px solid rgba(0, 245, 255, 0.1);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
+      }
+
+      #hero-layer {
+    display: flex !important;
+    background: transparent !important; /* This is the most important line */
+    background-color: transparent !important;
+}
+
+#dashboard-layer {
+    background: transparent !important; /* Allows DNA to show through */
+}
+
+canvas {
+    display: block; /* Prevents scrollbars from appearing */
+}
+
+      .neon-text {
+        color: #00f5ff;
+        text-shadow: 0 0 10px rgba(0, 245, 255, 0.5);
+      }
+
+      .neon-border { border: 1px solid rgba(0, 245, 255, 0.3); }
+
+      /* Layer Transitions */
+      .layer-exit {
+        transform: scale(1.5);
+        filter: blur(40px);
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .layer-enter {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        transform: scale(1) !important;
+      }
+
+      body.grid-bg {
+    background-color: #050810;
+}
+
+      .grid-bg {
+        background-image: linear-gradient(rgba(0, 245, 255, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(0, 245, 255, 0.03) 1px, transparent 1px);
+        background-size: 50px 50px;
+      }
+
+      .cyber-textarea {
+        background: rgba(0, 0, 0, 0.3);
+        border: 1px solid rgba(0, 245, 255, 0.1);
+        outline: none;
+        transition: border 0.3s;
+      }
+      .cyber-textarea:focus { border-color: rgba(0, 245, 255, 0.5); }
+
+      .spinner {
+        width: 20px; height: 20px;
+        border: 2px solid rgba(0, 245, 255, 0.2);
+        border-top-color: #00f5ff;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      /* Doctor Mode logic */
+      body.doctor-mode #hero-layer, body.doctor-mode nav, 
+      body.doctor-mode section:not(.video-section) { display: none !important; }
+      body.doctor-mode .video-section { grid-column: span 12 / span 12; max-width: 800px; margin: 0 auto; }
+    </style>
+  </head>
+  <body class="grid-bg min-h-screen overflow-hidden">
+
+    <section id="hero-layer" class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#050810] transition-all duration-1000">
+        <div class="absolute w-[500px] h-[500px] bg-cyan-500/10 rounded-full blur-[120px] animate-pulse"></div>
+        <div class="relative text-center space-y-8 px-6">
+            <div class="inline-block p-4 rounded-2xl neon-border bg-cyan-500/5 mb-4">
+                <span class="text-6xl animate-bounce inline-block">🧠</span>
+            </div>
+            <h1 class="font-orbitron text-6xl md:text-8xl font-black text-white tracking-tighter">
+                NEURO<span class="neon-text">MED</span>
+            </h1>
+            <p class="text-gray-400 text-lg max-w-2xl mx-auto font-light leading-relaxed">
+                Next-generation AI diagnostics powered by <span class="text-cyan-400 font-medium">Mistral 7B</span> 
+                and real-time telemedicine.
+            </p>
+            <button onclick="startExperience()" class="bg-cyan-500/20 border border-cyan-500/50 hover:bg-cyan-500/40 px-12 py-5 rounded-full text-xl font-bold tracking-widest text-cyan-400 uppercase transition-all hover:scale-105 active:scale-95">
+                Enter Terminal
+            </button>
+        </div>
+    </section>
+
+    <div id="dashboard-layer" class="opacity-0 pointer-events-none transition-all duration-1000 scale-95 fixed inset-0 overflow-y-auto">
+        <nav class="glass-v2 border-b border-cyan-500/10 px-6 py-4 sticky top-0 z-50">
+          <div class="max-w-7xl mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <span class="text-2xl">🧠</span>
+              <h1 class="font-orbitron text-2xl font-bold neon-text">NeuroMed</h1>
+            </div>
+            <div id="peerId" class="text-xs text-cyan-500 font-mono bg-cyan-500/5 px-3 py-1 rounded-full border border-cyan-500/20 hidden">
+                ID: <span>---</span>
+            </div>
+          </div>
+        </nav>
+
+        <main class="max-w-7xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          
+          <section class="lg:col-span-3">
+            <div class="glass-v2 rounded-3xl p-6 h-full flex flex-col border-cyan-500/20">
+                <div class="flex items-center gap-3 mb-6">
+                  <span class="text-xl">📄</span>
+                  <h2 class="font-orbitron text-sm font-bold tracking-widest text-cyan-400 uppercase">Input Terminal</h2>
+                </div>
+                <textarea id="reportText" class="cyber-textarea flex-1 w-full rounded-2xl p-4 text-sm text-gray-200" placeholder="Paste medical report text here..."></textarea>
+                <button id="analyzeBtn" class="bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 w-full py-4 rounded-2xl font-orbitron text-xs font-bold mt-4 hover:bg-cyan-500/30 transition-all uppercase tracking-widest">
+                  🔬 Analyze System
+                </button>
+                <button id="sampleBtn" class="mt-3 text-[10px] text-gray-500 hover:text-cyan-400 uppercase tracking-tighter">[ Load Demo Data ]</button>
+            </div>
+          </section>
+
+          <section class="lg:col-span-5">
+            <div class="glass-v2 rounded-3xl h-[calc(100vh-160px)] flex flex-col overflow-hidden">
+              <div class="p-4 border-b border-white/5 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-full bg-cyan-500/10 flex items-center justify-center border border-cyan-500/20 text-sm">🤖</div>
+                    <span class="font-bold text-sm">DR. NEUROMED AI</span>
+                </div>
+                <button id="resetChat" class="text-gray-500 hover:text-red-400">♻️</button>
+              </div>
+              <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm leading-relaxed"></div>
+              <div class="p-4 bg-black/20">
+                <div class="flex gap-2">
+                  <input type="text" id="chatInput" class="bg-white/5 border border-white/10 flex-1 py-3 px-4 rounded-xl text-gray-200 outline-none focus:border-cyan-500/30" placeholder="Ask follow-up...">
+                  <button id="sendBtn" class="bg-cyan-500/20 text-cyan-400 px-4 rounded-xl">SEND</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="lg:col-span-4 video-section space-y-6">
+            <div class="glass-v2 rounded-3xl p-5 border-cyan-500/10">
+              <div class="flex justify-between items-center mb-4">
+                <h2 class="font-orbitron text-xs font-bold text-cyan-400 uppercase">Live Telemedicine</h2>
+                <div id="callStatus" class="text-[10px] uppercase bg-gray-800 px-2 py-0.5 rounded text-gray-400">Standby</div>
+              </div>
+              <div class="grid grid-cols-2 gap-3 mb-4">
+                <div class="rounded-2xl overflow-hidden bg-black aspect-video relative border border-white/5">
+                  <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover mirror scale-x-[-1]"></video>
+                </div>
+                <div class="rounded-2xl overflow-hidden bg-black aspect-video relative border border-white/5">
+                  <video id="remoteVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+                  <div id="remoteVideoPlaceholder" class="absolute inset-0 flex items-center justify-center text-2xl opacity-20">👨‍⚕️</div>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <input type="text" id="peerIdInput" class="bg-black/40 border border-white/10 flex-1 px-3 py-2 rounded-xl text-xs" placeholder="Doctor ID...">
+                <button id="callBtn" class="bg-green-500/20 text-green-400 px-4 py-2 rounded-xl text-xs font-bold">CALL</button>
+                <button id="endCallBtn" class="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl text-xs font-bold hidden">END</button>
+              </div>
+            </div>
+
+            <div class="glass-v2 rounded-3xl p-5">
+              <div class="flex justify-between items-center mb-4">
+                <h2 class="font-orbitron text-xs font-bold text-cyan-400 uppercase">Active Specialists</h2>
+                <button id="refreshDoctors" class="text-xs text-gray-500 hover:text-cyan-400">REFRESH</button>
+              </div>
+              <div id="doctorList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+            </div>
+          </section>
+        </main>
+    </div>
+
+    <div id="toast" class="fixed bottom-6 right-6 glass-v2 rounded-2xl px-6 py-4 transform translate-y-32 opacity-0 transition-all duration-300 z-[200]">
+      <div class="flex items-center gap-3">
+        <span id="toastIcon">ℹ️</span>
+        <p id="toastMessage" class="text-sm font-medium"></p>
+      </div>
+    </div>
+
+    <script>
+      let scene, camera, renderer, dna;
+
+function init3D() {
+    scene = new THREE.Scene();
+    // Temporary light grey background to verify the model shape
+    scene.background = new THREE.Color(0x1a1a1a); 
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    
+    renderer.domElement.style.position = 'fixed';
+    renderer.domElement.style.top = '0';
+    renderer.domElement.style.left = '0';
+    renderer.domElement.style.zIndex = '-1'; 
+    document.body.appendChild(renderer.domElement);
+
+    // EXTREME LIGHTING: Multiple angles to reveal original colors
+    const topLight = new THREE.DirectionalLight(0xffffff, 3);
+    topLight.position.set(0, 10, 10);
+    scene.add(topLight);
+
+    const backLight = new THREE.DirectionalLight(0x00f5ff, 2);
+    backLight.position.set(0, -10, -10);
+    scene.add(backLight);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 2));
+
+    const dracoLoader = new THREE.DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    
+    const loader = new THREE.GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+
+    loader.load('static/models/dna.glb', (gltf) => {
+        dna = gltf.scene;
+        
+        // FORCE COLORS: Iterate through every piece of the DNA
+        dna.traverse((child) => {
+            if (child.isMesh) {
+                // Ensure the material is actually visible and reacts to light
+                child.material.side = THREE.DoubleSide; 
+                child.material.metalness = 0.5;
+                child.material.roughness = 0.2;
+                // If the model is black, this forces it to reveal its texture
+                if(child.material.map) child.material.map.encoding = THREE.sRGBEncoding;
+            }
+        });
+
+        // Auto-Center and Scale for M1 Pro display
+        const box = new THREE.Box3().setFromObject(dna);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        dna.position.sub(center); 
+        
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scale = 6 / maxDim; // Forced large scale
+        dna.scale.set(scale, scale, scale);
+
+        scene.add(dna);
+        console.log("3D Model successfully forced to scene");
+        animate(); 
+
+    }, undefined, (err) => {
+        console.error("3D Render Error:", err);
+    });
+
+    camera.position.z = 12;
+}
+
+// Updated Animate Function (Ensures rendering even before model load)
+function animate() {
+    requestAnimationFrame(animate);
+    if (dna) {
+        dna.rotation.y += 0.003; // Smooth constant rotation
+    }
+    renderer.render(scene, camera);
+}
+
+
+      const CONFIG = { API_BASE: "", SESSION_ID: "session_" + Date.now() };
+
+      const elements = {
+        reportText: document.getElementById("reportText"),
+        analyzeBtn: document.getElementById("analyzeBtn"),
+        sampleBtn: document.getElementById("sampleBtn"),
+        chatMessages: document.getElementById("chatMessages"),
+        chatInput: document.getElementById("chatInput"),
+        sendBtn: document.getElementById("sendBtn"),
+        resetChat: document.getElementById("resetChat"),
+        localVideo: document.getElementById("localVideo"),
+        remoteVideo: document.getElementById("remoteVideo"),
+        remoteVideoPlaceholder: document.getElementById("remoteVideoPlaceholder"),
+        peerIdInput: document.getElementById("peerIdInput"),
+        callBtn: document.getElementById("callBtn"),
+        endCallBtn: document.getElementById("endCallBtn"),
+        callStatus: document.getElementById("callStatus"),
+        peerId: document.getElementById("peerId"),
+        doctorList: document.getElementById("doctorList"),
+        refreshDoctors: document.getElementById("refreshDoctors"),
+        toast: document.getElementById("toast"),
+        toastIcon: document.getElementById("toastIcon"),
+        toastMessage: document.getElementById("toastMessage")
+      };
+
+      // UI Transitions
+      function startExperience() {
+        document.getElementById('hero-layer').classList.add('layer-exit');
+        document.body.classList.remove('overflow-hidden');
+        setTimeout(() => {
+          document.getElementById('hero-layer').style.display = 'none';
+          document.getElementById('dashboard-layer').classList.add('layer-enter');
+          showToast("Neural Link Established", "success");
+        }, 800);
+      }
+
+      function showToast(message, type = "info") {
+        const icons = { success: "✅", error: "❌", info: "ℹ️", warning: "⚠️" };
+        elements.toastIcon.textContent = icons[type] || icons.info;
+        elements.toastMessage.textContent = message;
+        elements.toast.classList.remove("translate-y-32", "opacity-0");
+        setTimeout(() => elements.toast.classList.add("translate-y-32", "opacity-0"), 3000);
+      }
+
+      // Chat
+      function addMessage(content, isUser = false, isLoading = false) {
+        const div = document.createElement("div");
+        div.className = "flex " + (isUser ? "justify-end" : "justify-start");
+        if (isLoading) {
+          div.id = "loadingMsg";
+          div.innerHTML = `<div class="glass-v2 px-4 py-2 rounded-2xl flex items-center gap-2"><div class="spinner"></div><span class="text-xs">Analyzing...</span></div>`;
+        } else {
+          const html = marked.parse(content);
+          div.innerHTML = `<div class="${isUser ? 'bg-cyan-500/10 border-cyan-500/20' : 'glass-v2'} px-4 py-3 rounded-2xl max-w-[90%] border">
+            <div class="prose prose-invert text-xs">${html}</div>
+          </div>`;
+        }
+        elements.chatMessages.appendChild(div);
+        elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
+      }
+
+      // API Logic
+      elements.analyzeBtn.onclick = async () => {
+        const txt = elements.reportText.value.trim();
+        if (!txt) return showToast("Enter report text", "warning");
+        elements.analyzeBtn.disabled = true;
+        addMessage(txt, true);
+        addMessage("", false, true);
+        try {
+          const res = await fetch("/analyze", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({report_text: txt, session_id: CONFIG.SESSION_ID})
+          });
+          const data = await res.json();
+          document.getElementById("loadingMsg").remove();
+          addMessage(data.analysis);
+        } catch (e) { showToast("Analysis failed", "error"); }
+        elements.analyzeBtn.disabled = false;
+      };
+
+      elements.sendBtn.onclick = async () => {
+        const msg = elements.chatInput.value.trim();
+        if (!msg) return;
+        elements.chatInput.value = "";
+        addMessage(msg, true);
+        addMessage("", false, true);
+        try {
+          const res = await fetch("/chat", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({message: msg, session_id: CONFIG.SESSION_ID})
+          });
+          const data = await res.json();
+          document.getElementById("loadingMsg").remove();
+          addMessage(data.response);
+        } catch (e) { showToast("Chat failed", "error"); }
+      };
+
+      elements.sampleBtn.onclick = () => {
+        elements.reportText.value = "HEMOGLOBIN: 10.5 g/dL (Low)\nGLUCOSE: 156 mg/dL (High)\nWBC: 12,500 /μL (High)\nPatient reports fatigue and excessive thirst.";
+        showToast("Sample loaded", "success");
+      };
+
+      // Video & Doctor Logic
+      let peer, localStream, currentCall;
+
+      async function initVideo() {
+        const isMobile = /iPhone|Android/i.test(navigator.userAgent);
+        const id = isMobile ? "neuromed-doctor-demo" : "neuromed-patient-demo";
+        peer = new Peer(id);
+        
+        peer.on("open", (id) => {
+          elements.peerId.classList.remove("hidden");
+          elements.peerId.querySelector("span").textContent = id;
+        });
+
+        peer.on("call", (call) => {
+          call.answer(localStream);
+          handleCall(call);
+        });
+
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({video: true, audio: true});
+          elements.localVideo.srcObject = localStream;
+        } catch (e) { showToast("Camera failed", "warning"); }
+      }
+
+      function handleCall(call) {
+        currentCall = call;
+        call.on("stream", (rs) => {
+          elements.remoteVideo.srcObject = rs;
+          elements.remoteVideoPlaceholder.classList.add("hidden");
+          elements.callStatus.textContent = "CONNECTED";
+        });
+        elements.callBtn.classList.add("hidden");
+        elements.endCallBtn.classList.remove("hidden");
+      }
+
+      elements.callBtn.onclick = () => {
+        const tid = elements.peerIdInput.value.trim();
+        if (!tid) return showToast("Enter Doctor ID", "warning");
+        handleCall(peer.call(tid, localStream));
+      };
+
+      elements.endCallBtn.onclick = () => {
+        if(currentCall) currentCall.close();
+        elements.remoteVideo.srcObject = null;
+        elements.remoteVideoPlaceholder.classList.remove("hidden");
+        elements.callBtn.classList.remove("hidden");
+        elements.endCallBtn.classList.add("hidden");
+        elements.callStatus.textContent = "STANDBY";
+      };
+
+      async function loadDoctors() {
+        try {
+          const res = await fetch("/doctors");
+          const data = await res.json();
+          elements.doctorList.innerHTML = data.doctors.map(d => `
+            <div class="glass-v2 p-3 rounded-xl flex justify-between items-center">
+              <div>
+                <p class="text-xs font-bold">${d.name}</p>
+                <p class="text-[10px] text-cyan-500">${d.specialty}</p>
+              </div>
+              <button onclick="initiateCall('${d.name}')" class="text-[10px] text-green-400 border border-green-500/20 px-2 py-1 rounded hover:bg-green-500/10">CALL</button>
+            </div>
+          `).join("");
+        } catch(e) {}
+      }
+
+      window.initiateCall = (name) => {
+        elements.peerIdInput.value = "neuromed-doctor-demo";
+        showToast(`Routing to ${name}...`, "info");
+        setTimeout(() => elements.callBtn.click(), 500);
+      };
+
+      document.addEventListener("DOMContentLoaded", () => {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('role') === 'doctor') {
+            document.body.classList.add('doctor-mode');
+            startExperience();
+        }
+
+        init3D();
+        loadDoctors();
+        initVideo();
+      });
+    </script>
+  </body>
+</html>
